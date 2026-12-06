@@ -102,9 +102,30 @@ pub fn spawn_process_watcher(app: AppHandle) {
             // If a hook is currently active, check if its process exited
             if let Some(ref hook) = active_hook {
                 if !running.contains(&hook.exe_name) {
-                    if apply_monitor_configs(&hook.previous_snapshot).is_ok() {
+                    let stock_target = {
+                        let guard = match state_arc.0.lock() {
+                            Ok(g) => g,
+                            Err(_) => {
+                                active_hook = None;
+                                continue;
+                            }
+                        };
+                        guard
+                            .data
+                            .presets
+                            .iter()
+                            .find(|p| p.id == "preset-work-native" || (p.name == "WORK_NATIVE" && p.trigger_exe.is_none()))
+                            .map(|p| (p.id.clone(), p.monitors.clone()))
+                    };
+
+                    let (restore_id, restore_monitors) = match stock_target {
+                        Some((id, mons)) => (Some(id), mons),
+                        None => (hook.previous_preset_id.clone(), hook.previous_snapshot.clone()),
+                    };
+
+                    if apply_monitor_configs(&restore_monitors).is_ok() {
                         if let Ok(mut guard) = state_arc.0.lock() {
-                            guard.data.settings.active_preset_id = hook.previous_preset_id.clone();
+                            guard.data.settings.active_preset_id = restore_id;
                             guard.data.settings.switch_count += 1;
                             let _ = save_state(&app, &guard.data);
                             refresh_tray_menu(&app, &guard.data);

@@ -1,6 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { AppSettings, AppStatePayload, DisplayPreset, MonitorInfo } from "../types/display";
+import type {
+  AppSettings,
+  AppStatePayload,
+  AudioDeviceInfo,
+  DisplayPreset,
+  MonitorInfo,
+} from "../types/display";
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -360,6 +366,23 @@ export async function restoreDefaultPresets(): Promise<AppStatePayload> {
     return invoke<AppStatePayload>("restore_default_presets");
   }
   return structuredClone(mockState);
+}
+
+export async function listRunningProcesses(): Promise<string[]> {
+  if (isTauriRuntime()) {
+    return invoke<string[]>("list_running_processes");
+  }
+  return ["cs2.exe", "dota2.exe", "valorant-win64-shipping.exe", "tslgame.exe", "discord.exe"];
+}
+
+export async function listAudioDevices(): Promise<AudioDeviceInfo[]> {
+  if (isTauriRuntime()) {
+    return invoke<AudioDeviceInfo[]>("list_audio_devices");
+  }
+  return [
+    { id: "mock-headphones", name: "HyperX Cloud II Wireless", isDefault: true },
+    { id: "mock-speakers", name: "Realtek Digital Output", isDefault: false },
+  ];
 }
 
 export async function subscribeDisplayEvents(

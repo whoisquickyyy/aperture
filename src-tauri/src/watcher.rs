@@ -10,7 +10,7 @@ use crate::tray::refresh_tray_menu;
 use crate::SharedState;
 
 #[cfg(windows)]
-fn list_running_exes() -> HashSet<String> {
+pub fn list_running_exes() -> HashSet<String> {
     use std::mem::size_of;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -55,8 +55,14 @@ fn list_running_exes() -> HashSet<String> {
 }
 
 #[cfg(not(windows))]
-fn list_running_exes() -> HashSet<String> {
+pub fn list_running_exes() -> HashSet<String> {
     HashSet::new()
+}
+
+pub fn list_running_processes_sorted() -> Vec<String> {
+    let mut list: Vec<String> = list_running_exes().into_iter().collect();
+    list.sort();
+    list
 }
 
 struct ActiveHook {
@@ -124,6 +130,25 @@ pub fn spawn_process_watcher(app: AppHandle) {
                     };
 
                     if apply_monitor_configs(&restore_monitors).is_ok() {
+                        // Also restore stock vibrance (50%) and audio device if WORK_NATIVE specifies one
+                        let stock_extras = {
+                            let guard = state_arc.0.lock().ok();
+                            guard.as_ref().and_then(|g| {
+                                g.data
+                                    .presets
+                                    .iter()
+                                    .find(|p| p.id == "preset-work-native")
+                                    .map(|p| (p.vibrance_percent, p.audio_device_id.clone()))
+                            })
+                        };
+                        if let Some((vib, audio)) = stock_extras {
+                            if let Some(v) = vib {
+                                let _ = crate::vibrance::set_vibrance_percent(v);
+                            }
+                            if let Some(aid) = audio {
+                                let _ = crate::audio::set_default_audio_device(&aid);
+                            }
+                        }
                         if let Ok(mut guard) = state_arc.0.lock() {
                             guard.data.settings.active_preset_id = restore_id;
                             guard.data.settings.switch_count += 1;
@@ -142,6 +167,24 @@ pub fn spawn_process_watcher(app: AppHandle) {
                 if running.contains(&exe_name) {
                     if let Ok(snapshot) = capture_current_snapshot() {
                         if apply_monitor_configs(&monitors).is_ok() {
+                            let extras = {
+                                let guard = state_arc.0.lock().ok();
+                                guard.as_ref().and_then(|g| {
+                                    g.data
+                                        .presets
+                                        .iter()
+                                        .find(|p| p.id == preset_id)
+                                        .map(|p| (p.vibrance_percent, p.audio_device_id.clone()))
+                                })
+                            };
+                            if let Some((vib, audio)) = extras {
+                                if let Some(v) = vib {
+                                    let _ = crate::vibrance::set_vibrance_percent(v);
+                                }
+                                if let Some(aid) = audio {
+                                    let _ = crate::audio::set_default_audio_device(&aid);
+                                }
+                            }
                             active_hook = Some(ActiveHook {
                                 exe_name,
                                 previous_snapshot: snapshot,

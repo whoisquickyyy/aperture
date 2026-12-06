@@ -1,7 +1,14 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { getAspectRatioLabel } from "../lib/aspectRatio";
 import { getCopy } from "../lib/i18n";
-import type { AppLanguage, DisplayPreset, MonitorInfo, PresetMonitorConfig } from "../types/display";
+import { listAudioDevices, listRunningProcesses } from "../lib/tauriBridge";
+import type {
+  AppLanguage,
+  AudioDeviceInfo,
+  DisplayPreset,
+  MonitorInfo,
+  PresetMonitorConfig,
+} from "../types/display";
 
 interface CaptureModalProps {
   isOpen: boolean;
@@ -10,6 +17,21 @@ interface CaptureModalProps {
   onClose: () => void;
   onSave: (preset: DisplayPreset) => void;
 }
+
+const DPI_OPTIONS = [100, 125, 150, 175, 200];
+const HOTKEY_OPTIONS = [
+  "",
+  "Ctrl+Alt+1",
+  "Ctrl+Alt+2",
+  "Ctrl+Alt+3",
+  "Ctrl+Alt+4",
+  "Ctrl+Alt+5",
+  "Ctrl+Alt+6",
+  "Ctrl+Alt+7",
+  "Ctrl+Alt+8",
+  "Ctrl+Alt+9",
+  "Ctrl+Alt+0",
+];
 
 export function CaptureModal({
   isOpen,
@@ -23,7 +45,13 @@ export function CaptureModal({
   const t = getCopy(language);
   const [name, setName] = useState("NEW_PRESET");
   const [triggerExe, setTriggerExe] = useState("");
+  const [hotkey, setHotkey] = useState("");
+  const [vibrance, setVibrance] = useState(50);
+  const [audioDeviceId, setAudioDeviceId] = useState("");
   const [configs, setConfigs] = useState<PresetMonitorConfig[]>([]);
+  const [runningProcs, setRunningProcs] = useState<string[]>([]);
+  const [showProcPicker, setShowProcPicker] = useState(false);
+  const [audioDevices, setAudioDevices] = useState<AudioDeviceInfo[]>([]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -31,6 +59,10 @@ export function CaptureModal({
     if (isOpen) {
       setName("PRESET_" + String(Math.floor(Math.random() * 90 + 10)));
       setTriggerExe("");
+      setHotkey("");
+      setVibrance(50);
+      setAudioDeviceId("");
+      setShowProcPicker(false);
       setConfigs(
         monitors.map((m) => ({
           deviceName: m.deviceName,
@@ -41,15 +73,24 @@ export function CaptureModal({
           positionX: m.positionX,
           positionY: m.positionY,
           orientation: m.orientation,
+          scalingPercent: m.scalingPercent,
+          hdrEnabled: Boolean(m.hdrEnabled),
           isPrimary: m.isPrimary,
           isActive: m.isActive,
         }))
       );
+      void listAudioDevices().then(setAudioDevices).catch(() => setAudioDevices([]));
       if (!dialog.open) dialog.showModal();
     } else if (dialog.open) {
       dialog.close();
     }
   }, [isOpen, monitors]);
+
+  const handleOpenProcPicker = async () => {
+    const procs = await listRunningProcesses();
+    setRunningProcs(procs);
+    setShowProcPicker((v) => !v);
+  };
 
   const handleClose = () => {
     if (dialogRef.current) {
@@ -62,11 +103,16 @@ export function CaptureModal({
     e.preventDefault();
     const cleanName = name.trim().toUpperCase().replace(/\s+/g, "_") || "UNTITLED_PRESET";
     const cleanExe = triggerExe.trim() ? triggerExe.trim().toLowerCase() : null;
+    const selectedAudio = audioDevices.find((d) => d.id === audioDeviceId);
     onSave({
       id: `preset-${crypto.randomUUID()}`,
       name: cleanName,
       monitors: configs,
       triggerExe: cleanExe,
+      hotkey: hotkey || null,
+      vibrancePercent: vibrance,
+      audioDeviceId: selectedAudio ? selectedAudio.id : null,
+      audioDeviceName: selectedAudio ? selectedAudio.name : null,
       createdAt: new Date().toISOString(),
       lastAppliedAt: null,
     });
@@ -82,7 +128,7 @@ export function CaptureModal({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={handleClose}
-      className="w-full max-w-xl border border-[#262626] bg-[#0E0E0E] text-[#EAEAEA] shadow-2xl"
+      className="w-full max-w-2xl border border-[#262626] bg-[#0E0E0E] text-[#EAEAEA] shadow-2xl"
     >
       <form onSubmit={handleSubmit} className="p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-[#262626] pb-3">
@@ -114,10 +160,19 @@ export function CaptureModal({
             />
           </label>
 
-          <label className="block space-y-1">
-            <span className="text-[10px] tracking-widest text-[#666666] uppercase">
-              {t.processHookLabel}
-            </span>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] tracking-widest text-[#666666] uppercase">
+                {t.processHookLabel}
+              </span>
+              <button
+                type="button"
+                onClick={handleOpenProcPicker}
+                className="text-[9px] text-[#EAEAEA] underline uppercase cursor-pointer"
+              >
+                {t.pickExeBtn}
+              </button>
+            </div>
             <input
               type="text"
               value={triggerExe}
@@ -125,10 +180,82 @@ export function CaptureModal({
               placeholder="cs2.exe"
               className="w-full border border-[#262626] bg-[#050505] px-2.5 py-1.5 text-xs text-[#EAEAEA] focus:border-[#EAEAEA] focus:outline-none"
             />
+            {showProcPicker && (
+              <select
+                aria-label="Pick running process"
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) setTriggerExe(e.target.value);
+                  setShowProcPicker(false);
+                }}
+                className="w-full border border-[#EAEAEA] bg-[#050505] px-2 py-1 text-[10px] text-[#EAEAEA] focus:outline-none"
+              >
+                <option value="">-- SELECT RUNNING .EXE --</option>
+                {runningProcs.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </div>
+
+        {/* Hotkey, Vibrance, Audio row */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border border-[#262626] bg-[#050505] p-3">
+          <label className="block space-y-1">
+            <span className="text-[10px] tracking-widest text-[#666666] uppercase">
+              {t.hotkeyLabel}
+            </span>
+            <select
+              value={hotkey}
+              onChange={(e) => setHotkey(e.target.value)}
+              className="w-full border border-[#262626] bg-[#0E0E0E] px-2 py-1 text-[10px] text-[#EAEAEA] uppercase focus:border-[#EAEAEA] focus:outline-none"
+            >
+              {HOTKEY_OPTIONS.map((hk) => (
+                <option key={hk || "none"} value={hk}>
+                  {hk || "NONE"}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block space-y-1">
+            <div className="flex items-center justify-between text-[10px] tracking-widest text-[#666666] uppercase">
+              <span>{t.vibranceLabel}</span>
+              <span className="text-[#EAEAEA] font-bold">{vibrance}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={vibrance}
+              onChange={(e) => setVibrance(Number(e.target.value))}
+              className="w-full cursor-pointer"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-[10px] tracking-widest text-[#666666] uppercase">
+              {t.audioLabel}
+            </span>
+            <select
+              value={audioDeviceId}
+              onChange={(e) => setAudioDeviceId(e.target.value)}
+              className="w-full border border-[#262626] bg-[#0E0E0E] px-2 py-1 text-[10px] text-[#EAEAEA] uppercase focus:border-[#EAEAEA] focus:outline-none"
+            >
+              <option value="">{t.audioKeep}</option>
+              {audioDevices.map((dev) => (
+                <option key={dev.id} value={dev.id}>
+                  {dev.name}
+                </option>
+              ))}
+            </select>
           </label>
         </div>
 
-        <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+        <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
           <div className="text-[10px] tracking-widest text-[#666666] uppercase">
             {t.capturedOutputs} ({configs.length})
           </div>
@@ -149,7 +276,7 @@ export function CaptureModal({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {modes.length > 0 && cfg.isActive && (
                     <select
                       aria-label={`Resolution and refresh rate for ${cfg.friendlyName}`}
@@ -174,6 +301,37 @@ export function CaptureModal({
                         </option>
                       ))}
                     </select>
+                  )}
+
+                  {cfg.isActive && (
+                    <>
+                      <select
+                        aria-label={`DPI scaling for ${cfg.friendlyName}`}
+                        value={cfg.scalingPercent ?? 100}
+                        onChange={(e) =>
+                          updateConfig(idx, { scalingPercent: Number(e.target.value) })
+                        }
+                        className="border border-[#262626] bg-[#0E0E0E] px-1.5 py-1 text-[10px] text-[#EAEAEA] uppercase focus:border-[#EAEAEA] focus:outline-none"
+                      >
+                        {DPI_OPTIONS.map((dpi) => (
+                          <option key={dpi} value={dpi}>
+                            {dpi}%
+                          </option>
+                        ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() => updateConfig(idx, { hdrEnabled: !cfg.hdrEnabled })}
+                        className={`brutal-btn border px-1.5 py-1 text-[10px] font-bold uppercase cursor-pointer ${
+                          cfg.hdrEnabled
+                            ? "border-[#EAEAEA] bg-[#EAEAEA] text-[#050505]"
+                            : "border-[#262626] bg-[#0E0E0E] text-[#666666]"
+                        }`}
+                      >
+                        HDR
+                      </button>
+                    </>
                   )}
 
                   <button

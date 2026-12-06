@@ -16,6 +16,7 @@ export interface MonitorInfo {
   positionY: number;
   orientation: number;
   scalingPercent: number;
+  hdrEnabled?: boolean;
   isPrimary: boolean;
   isActive: boolean;
   availableModes: DisplayMode[];
@@ -30,6 +31,8 @@ export interface PresetMonitorConfig {
   positionX: number;
   positionY: number;
   orientation: number;
+  scalingPercent?: number;
+  hdrEnabled?: boolean;
   isPrimary: boolean;
   isActive: boolean;
 }
@@ -39,8 +42,18 @@ export interface DisplayPreset {
   name: string;
   monitors: PresetMonitorConfig[];
   triggerExe: string | null;
+  hotkey?: string | null;
+  vibrancePercent?: number | null;
+  audioDeviceId?: string | null;
+  audioDeviceName?: string | null;
   createdAt: string;
   lastAppliedAt: string | null;
+}
+
+export interface AudioDeviceInfo {
+  id: string;
+  name: string;
+  isDefault: boolean;
 }
 
 export type AppLanguage = "en" | "ru";
@@ -52,6 +65,8 @@ export interface AppSettings {
   switchCount: number;
   activePresetId: string | null;
   language?: AppLanguage;
+  autostartEnabled?: boolean;
+  startMinimized?: boolean;
 }
 
 export interface AppStatePayload {

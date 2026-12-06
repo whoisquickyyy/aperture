@@ -147,14 +147,29 @@ export function PresetCard({
       </div>
 
       <div className="flex items-center justify-between gap-2 pt-0.5">
-        <div className="text-[10px] tracking-widest uppercase truncate">
+        <div className="flex flex-wrap items-center gap-1.5 text-[10px] tracking-widest uppercase min-w-0">
           {preset.triggerExe ? (
-            <span className="inline-flex items-center gap-1 border border-[#262626] bg-[#050505] px-1.5 py-0.5 text-[#EAEAEA]">
-              <span className="w-1.5 h-1.5 bg-[#991B1B]" />
-              HOOK: {preset.triggerExe}
+            <span className="inline-flex items-center gap-1 border border-[#262626] bg-[#050505] px-1.5 py-0.5 text-[#EAEAEA] truncate">
+              <span className="w-1.5 h-1.5 bg-[#991B1B] shrink-0" />
+              {preset.triggerExe}
             </span>
           ) : (
             <span className="text-[#666666]">{t.hookManual}</span>
+          )}
+          {preset.hotkey && (
+            <span className="border border-[#262626] bg-[#050505] px-1.5 py-0.5 text-[#666666]">
+              {preset.hotkey}
+            </span>
+          )}
+          {typeof preset.vibrancePercent === "number" && preset.vibrancePercent !== 50 && (
+            <span className="border border-[#262626] bg-[#050505] px-1.5 py-0.5 text-[#666666]">
+              VIB:{preset.vibrancePercent}%
+            </span>
+          )}
+          {preset.audioDeviceName && (
+            <span className="border border-[#262626] bg-[#050505] px-1.5 py-0.5 text-[#666666] truncate max-w-[110px]">
+              SND:{preset.audioDeviceName}
+            </span>
           )}
         </div>
 

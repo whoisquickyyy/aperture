@@ -8,12 +8,16 @@ mod win_impl {
     use super::*;
     use windows::core::PCWSTR;
     use windows::Win32::Devices::Display::{
-        DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QueryDisplayConfig,
+        DisplayConfigGetDeviceInfo, DisplayConfigSetDeviceInfo, GetDisplayConfigBufferSizes,
+        QueryDisplayConfig, DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
         DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
-        DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
-        DISPLAYCONFIG_TARGET_DEVICE_NAME, QDC_ALL_PATHS,
+        DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE,
+        DISPLAYCONFIG_DEVICE_INFO_TYPE, DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO,
+        DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE,
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME, QDC_ALL_PATHS,
+        QDC_ONLY_ACTIVE_PATHS,
     };
-    use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, POINTL};
+    use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, LUID, POINTL};
     use windows::Win32::Graphics::Gdi::{
         ChangeDisplaySettingsExW, EnumDisplayDevicesW, EnumDisplaySettingsW, CDS_NORESET,
         CDS_SET_PRIMARY, CDS_TYPE, CDS_UPDATEREGISTRY, DEVMODEW, DEVMODE_DISPLAY_ORIENTATION,
@@ -56,10 +60,34 @@ mod win_impl {
         }
     }
 
+    const DPI_STEPS: &[u32] = &[100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
+
+    #[repr(C)]
+    struct DpiScaleGetPacket {
+        header: DISPLAYCONFIG_DEVICE_INFO_HEADER,
+        min_scale_rel: i32,
+        cur_scale_rel: i32,
+        max_scale_rel: i32,
+    }
+
+    #[repr(C)]
+    struct DpiScaleSetPacket {
+        header: DISPLAYCONFIG_DEVICE_INFO_HEADER,
+        scale_rel: i32,
+    }
+
+    struct DisplayExtraInfo {
+        friendly_name: String,
+        scaling_percent: u32,
+        hdr_enabled: bool,
+        adapter_id: LUID,
+        source_id: u32,
+        target_id: u32,
+    }
+
     /// Queries Windows DisplayConfig (`QDC_ALL_PATHS`) to map GDI device names
-    /// (e.g. `\\.\DISPLAY1`) to EDID monitor friendly names, including physically
-    /// connected monitors that are currently disabled from the desktop.
-    fn query_connected_friendly_names() -> HashMap<String, String> {
+    /// (e.g. `\\.\DISPLAY1`) to EDID monitor friendly names, DPI scaling, and HDR state.
+    fn query_display_extras() -> HashMap<String, DisplayExtraInfo> {
         let mut map = HashMap::new();
         unsafe {
             let mut path_count = 0u32;
@@ -106,9 +134,50 @@ mod win_impl {
                 {
                     let gdi_name = utf16_to_string(&src_name.viewGdiDeviceName);
                     let friendly = utf16_to_string(&tgt_name.monitorFriendlyDeviceName);
-                    if !gdi_name.is_empty() && !friendly.is_empty() {
-                        map.entry(gdi_name).or_insert(friendly);
+                    if gdi_name.is_empty() {
+                        continue;
                     }
+
+                    // Query DPI scaling
+                    let mut dpi_pkt = DpiScaleGetPacket {
+                        header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                            r#type: DISPLAYCONFIG_DEVICE_INFO_TYPE(-3),
+                            size: size_of::<DpiScaleGetPacket>() as u32,
+                            adapterId: path.sourceInfo.adapterId,
+                            id: path.sourceInfo.id,
+                        },
+                        min_scale_rel: 0,
+                        cur_scale_rel: 0,
+                        max_scale_rel: 0,
+                    };
+                    let scaling_percent = if DisplayConfigGetDeviceInfo(&mut dpi_pkt.header) == 0 {
+                        let rec_idx = (-dpi_pkt.min_scale_rel).max(0) as isize;
+                        let cur_idx = (rec_idx + dpi_pkt.cur_scale_rel as isize).max(0) as usize;
+                        DPI_STEPS.get(cur_idx).copied().unwrap_or(100)
+                    } else {
+                        100
+                    };
+
+                    // Query HDR state
+                    let mut hdr_info = DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO::default();
+                    hdr_info.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
+                    hdr_info.header.size = size_of::<DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>() as u32;
+                    hdr_info.header.adapterId = path.targetInfo.adapterId;
+                    hdr_info.header.id = path.targetInfo.id;
+                    let hdr_enabled = if DisplayConfigGetDeviceInfo(&mut hdr_info.header) == 0 {
+                        (hdr_info.Anonymous.value & 0x2) != 0
+                    } else {
+                        false
+                    };
+
+                    map.entry(gdi_name).or_insert(DisplayExtraInfo {
+                        friendly_name: friendly,
+                        scaling_percent,
+                        hdr_enabled,
+                        adapter_id: path.sourceInfo.adapterId,
+                        source_id: path.sourceInfo.id,
+                        target_id: path.targetInfo.id,
+                    });
                 }
             }
         }
@@ -116,7 +185,7 @@ mod win_impl {
     }
 
     pub fn enumerate_monitors() -> Result<Vec<MonitorInfo>, String> {
-        let friendly_map = query_connected_friendly_names();
+        let extra_map = query_display_extras();
         let mut monitors = Vec::new();
         let mut adapter_idx = 0u32;
 
@@ -152,16 +221,16 @@ mod win_impl {
                 EnumDisplayDevicesW(PCWSTR(wide_dev.as_ptr()), 0, &mut mon_dd, 0).as_bool()
             };
 
-            let has_friendly = friendly_map.contains_key(&device_name);
+            let extra = extra_map.get(&device_name);
+            let has_friendly = extra.is_some();
 
             // Skip virtual display adapters with no physical monitor attached and not active
             if !has_monitor && !has_friendly && !is_active {
                 continue;
             }
 
-            let friendly_name = friendly_map
-                .get(&device_name)
-                .cloned()
+            let friendly_name = extra
+                .map(|e| e.friendly_name.clone())
                 .filter(|s| !s.is_empty())
                 .or_else(|| {
                     if has_monitor {
@@ -179,6 +248,9 @@ mod win_impl {
                         adapter_desc
                     }
                 });
+
+            let scaling_percent = extra.map(|e| e.scaling_percent).unwrap_or(100);
+            let hdr_enabled = extra.map(|e| e.hdr_enabled).unwrap_or(false);
 
             let mut current_dm = DEVMODEW {
                 dmSize: size_of::<DEVMODEW>() as u16,
@@ -261,7 +333,8 @@ mod win_impl {
                 position_x,
                 position_y,
                 orientation,
-                scaling_percent: 100,
+                scaling_percent,
+                hdr_enabled,
                 is_primary,
                 is_active,
                 available_modes,
@@ -342,6 +415,60 @@ mod win_impl {
             ));
         }
 
+        // Apply optional DPI scaling & HDR state per active monitor
+        let extras = query_display_extras();
+        for cfg in configs.iter().filter(|c| c.is_active) {
+            let Some(info) = extras.get(&cfg.device_name) else {
+                continue;
+            };
+
+            if let Some(target_dpi) = cfg.scaling_percent {
+                if let Some(target_idx) = DPI_STEPS.iter().position(|&d| d == target_dpi) {
+                    unsafe {
+                        let mut dpi_get = DpiScaleGetPacket {
+                            header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                                r#type: DISPLAYCONFIG_DEVICE_INFO_TYPE(-3),
+                                size: size_of::<DpiScaleGetPacket>() as u32,
+                                adapterId: info.adapter_id,
+                                id: info.source_id,
+                            },
+                            min_scale_rel: 0,
+                            cur_scale_rel: 0,
+                            max_scale_rel: 0,
+                        };
+                        if DisplayConfigGetDeviceInfo(&mut dpi_get.header) == 0 {
+                            let rec_idx = (-dpi_get.min_scale_rel).max(0) as isize;
+                            let rel = (target_idx as isize - rec_idx) as i32;
+                            let clamped = rel.clamp(dpi_get.min_scale_rel, dpi_get.max_scale_rel);
+                            let mut dpi_set = DpiScaleSetPacket {
+                                header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                                    r#type: DISPLAYCONFIG_DEVICE_INFO_TYPE(-4),
+                                    size: size_of::<DpiScaleSetPacket>() as u32,
+                                    adapterId: info.adapter_id,
+                                    id: info.source_id,
+                                },
+                                scale_rel: clamped,
+                            };
+                            let _ = DisplayConfigSetDeviceInfo(&mut dpi_set.header);
+                        }
+                    }
+                }
+            }
+
+            if let Some(want_hdr) = cfg.hdr_enabled {
+                unsafe {
+                    let mut adv = DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE::default();
+                    adv.header.r#type = DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE;
+                    adv.header.size = size_of::<DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE>() as u32;
+                    adv.header.adapterId = info.adapter_id;
+                    adv.header.id = info.target_id;
+                    adv.Anonymous.value = if want_hdr { 1 } else { 0 };
+                    let _ = DisplayConfigSetDeviceInfo(&mut adv.header);
+                }
+            }
+        }
+
+        let _ = QDC_ONLY_ACTIVE_PATHS;
         Ok(())
     }
 }
@@ -376,6 +503,8 @@ pub fn capture_current_snapshot() -> Result<Vec<PresetMonitorConfig>, String> {
             position_x: m.position_x,
             position_y: m.position_y,
             orientation: m.orientation,
+            scaling_percent: Some(m.scaling_percent),
+            hdr_enabled: Some(m.hdr_enabled),
             is_primary: m.is_primary,
             is_active: m.is_active,
         })

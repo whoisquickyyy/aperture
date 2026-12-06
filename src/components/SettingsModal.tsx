@@ -1,5 +1,7 @@
+import { disable as disableAutostart, enable as enableAutostart } from "@tauri-apps/plugin-autostart";
 import { useEffect, useId, useRef } from "react";
 import { getCopy } from "../lib/i18n";
+import { isTauriRuntime } from "../lib/tauriBridge";
 import type { AppLanguage, AppSettings } from "../types/display";
 
 interface SettingsModalProps {
@@ -133,6 +135,66 @@ export function SettingsModal({
           >
             {settings.processWatcherEnabled ? t.armed : t.offline}
           </button>
+        </div>
+
+        {/* Windows Autostart + Start Minimized */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="border border-[#262626] bg-[#050505] p-3 flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[10px] font-bold tracking-wider uppercase">
+                {t.autostartTitle}
+              </div>
+              <div className="text-[9px] text-[#666666] uppercase mt-0.5">
+                {t.autostartDesc}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                const nextVal = !settings.autostartEnabled;
+                if (isTauriRuntime()) {
+                  try {
+                    if (nextVal) await enableAutostart();
+                    else await disableAutostart();
+                  } catch {
+                    // ignore if unsupported in dev
+                  }
+                }
+                onUpdate({ ...settings, autostartEnabled: nextVal });
+              }}
+              className={`brutal-btn border px-2.5 py-1 text-[10px] font-bold uppercase cursor-pointer shrink-0 ${
+                settings.autostartEnabled
+                  ? "border-[#EAEAEA] bg-[#EAEAEA] text-[#050505]"
+                  : "border-[#262626] bg-[#0E0E0E] text-[#666666]"
+              }`}
+            >
+              {settings.autostartEnabled ? t.armed : t.offline}
+            </button>
+          </div>
+
+          <div className="border border-[#262626] bg-[#050505] p-3 flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[10px] font-bold tracking-wider uppercase">
+                {t.startMinTitle}
+              </div>
+              <div className="text-[9px] text-[#666666] uppercase mt-0.5">
+                {t.startMinDesc}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdate({ ...settings, startMinimized: !settings.startMinimized })
+              }
+              className={`brutal-btn border px-2.5 py-1 text-[10px] font-bold uppercase cursor-pointer shrink-0 ${
+                settings.startMinimized
+                  ? "border-[#EAEAEA] bg-[#EAEAEA] text-[#050505]"
+                  : "border-[#262626] bg-[#0E0E0E] text-[#666666]"
+              }`}
+            >
+              {settings.startMinimized ? t.armed : t.offline}
+            </button>
+          </div>
         </div>
 
         {/* Custom Monochrome / Manga Background Slot */}

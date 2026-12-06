@@ -1,0 +1,143 @@
+use std::collections::HashSet;
+use std::thread;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::display::{apply_monitor_configs, capture_current_snapshot};
+use crate::models::PresetMonitorConfig;
+use crate::storage::save_state;
+use crate::tray::refresh_tray_menu;
+use crate::SharedState;
+
+#[cfg(windows)]
+fn list_running_exes() -> HashSet<String> {
+    use std::mem::size_of;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+
+    let mut exes = HashSet::new();
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return exes;
+        };
+
+        let mut entry = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+
+        if Process32FirstW(snapshot, &mut entry).is_ok() {
+            loop {
+                let len = entry
+                    .szExeFile
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(entry.szExeFile.len());
+                let name = String::from_utf16_lossy(&entry.szExeFile[..len])
+                    .trim()
+                    .to_lowercase();
+                if !name.is_empty() {
+                    exes.insert(name);
+                }
+
+                if Process32NextW(snapshot, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+
+        let _ = CloseHandle(snapshot);
+    }
+    exes
+}
+
+#[cfg(not(windows))]
+fn list_running_exes() -> HashSet<String> {
+    HashSet::new()
+}
+
+struct ActiveHook {
+    exe_name: String,
+    previous_snapshot: Vec<PresetMonitorConfig>,
+    previous_preset_id: Option<String>,
+}
+
+pub fn spawn_process_watcher(app: AppHandle) {
+    thread::spawn(move || {
+        let mut active_hook: Option<ActiveHook> = None;
+
+        loop {
+            thread::sleep(Duration::from_secs(2));
+
+            let state_arc = app.state::<SharedState>();
+            let (watcher_enabled, hooked_presets, current_active_preset) = {
+                let guard = match state_arc.0.lock() {
+                    Ok(g) => g,
+                    Err(_) => continue,
+                };
+                let enabled = guard.data.settings.process_watcher_enabled;
+                let hooks: Vec<(String, String, Vec<PresetMonitorConfig>)> = guard
+                    .data
+                    .presets
+                    .iter()
+                    .filter_map(|p| {
+                        p.trigger_exe
+                            .as_ref()
+                            .map(|exe| (p.id.clone(), exe.to_lowercase(), p.monitors.clone()))
+                    })
+                    .collect();
+                (enabled, hooks, guard.data.settings.active_preset_id.clone())
+            };
+
+            if !watcher_enabled {
+                active_hook = None;
+                continue;
+            }
+
+            let running = list_running_exes();
+
+            // If a hook is currently active, check if its process exited
+            if let Some(ref hook) = active_hook {
+                if !running.contains(&hook.exe_name) {
+                    if apply_monitor_configs(&hook.previous_snapshot).is_ok() {
+                        if let Ok(mut guard) = state_arc.0.lock() {
+                            guard.data.settings.active_preset_id = hook.previous_preset_id.clone();
+                            guard.data.settings.switch_count += 1;
+                            let _ = save_state(&app, &guard.data);
+                            refresh_tray_menu(&app, &guard.data);
+                            let _ = app.emit("aperture://state-updated", &guard.data);
+                        }
+                    }
+                    active_hook = None;
+                }
+                continue;
+            }
+
+            // Otherwise, check if any hooked .exe just launched
+            for (preset_id, exe_name, monitors) in hooked_presets {
+                if running.contains(&exe_name) {
+                    if let Ok(snapshot) = capture_current_snapshot() {
+                        if apply_monitor_configs(&monitors).is_ok() {
+                            active_hook = Some(ActiveHook {
+                                exe_name,
+                                previous_snapshot: snapshot,
+                                previous_preset_id: current_active_preset.clone(),
+                            });
+                            if let Ok(mut guard) = state_arc.0.lock() {
+                                guard.data.settings.active_preset_id = Some(preset_id);
+                                guard.data.settings.switch_count += 1;
+                                let _ = save_state(&app, &guard.data);
+                                refresh_tray_menu(&app, &guard.data);
+                                let _ = app.emit("aperture://state-updated", &guard.data);
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    });
+}

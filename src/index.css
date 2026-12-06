@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --bg-abyss: #050505;
+  --surface-card: #0e0e0e;
+  --border-grid: #262626;
+  --text-primary: #eaeaea;
+  --text-muted: #666666;
+  --accent-crimson: #991b1b;
+  --scrollbar-track: #050505;
+  --scrollbar-thumb: #262626;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  accent-color: #eaeaea;
+}
+
+@supports not (scrollbar-color: auto) {
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+  }
+}
+
+* {
+  border-radius: 0px !important;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: #050505;
+  color: #eaeaea;
+  font-family: "JetBrains Mono", "Space Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  overflow: hidden;
+}
+
+/* Subtle film grain / noise texture overlay */
+.noise-overlay {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.045'/%3E%3C/svg%3E");
+  pointer-events: none;
+}
+
+/* Diagonal hatch pattern for inactive monitors */
+.hatch-inactive {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #141414,
+    #141414 4px,
+    #080808 4px,
+    #080808 10px
+  );
+}
+
+/* Crisp 50ms micro-shift + instant inversion on brutalist buttons */
+.brutal-btn {
+  transition: transform 50ms steps(2, end), background-color 50ms linear, color 50ms linear, border-color 50ms linear;
+}
+.brutal-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+}
+.brutal-btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+}
+
+/* Native <dialog> modal rules per modern-web-guidance */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  border: 1px solid #262626;
+  background-color: #0e0e0e;
+  color: #eaeaea;
+  max-width: 92vw;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(5, 5, 5, 0.84);
+  backdrop-filter: blur(2px);
+}

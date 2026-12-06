@@ -1,0 +1,50 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Aperture",
+  "version": "0.1.0",
+  "identifier": "com.aperture.display",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "APERTURE // DISPLAY_CONTROL",
+        "width": 980,
+        "height": 700,
+        "minWidth": 760,
+        "minHeight": 540,
+        "decorations": false,
+        "resizable": true,
+        "backgroundColor": "#050505"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE3RTZCODE2MzAwQkU1OTMKUldTVDVRc3dGcmptcDlXY1ZTcURQeS91RmwrWHJnVFBrUm5DdDJCc1FtTzdyY2FBcUUwNXVRYWMK",
+      "endpoints": [
+        "https://github.com/whoisquickyyy/aperture/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

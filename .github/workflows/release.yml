@@ -1,0 +1,54 @@
+name: Release Aperture
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-tauri:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and publish Tauri release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Aperture v__VERSION__'
+          releaseBody: |
+            ## Aperture v__VERSION__
+
+            - Управление разрешением, герцовкой и мульти-мониторной топологией через Win32 Display API
+            - Автоматические профили под игры (`CS2`, `Valorant`, `Fortnite`, `PUBG`) с `.exe`-хуками
+            - Защитный 10-секундный откат при смене режима и сворачивание в системный трей
+            - Автоматическое обновление через встроенный апдейтер Tauri v2
+
+            ---
+            **Установка:** скачайте `.exe` или `.msi` ниже. Предыдущие версии обновятся автоматически.
+          releaseDraft: false
+          prerelease: false

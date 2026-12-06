@@ -20,6 +20,21 @@
 
 </div>
 
+<div align="center">
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/main.png" alt="главный экран" /></td>
+<td width="50%"><img src="docs/screenshots/capture.png" alt="создание пресета" /></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/settings.png" alt="настройки" /></td>
+<td width="50%"><img src="docs/screenshots/guide.png" alt="справка" /></td>
+</tr>
+</table>
+
+</div>
+
 ---
 
 ## возможности
